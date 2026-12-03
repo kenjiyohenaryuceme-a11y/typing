@@ -34,8 +34,15 @@ th:first-child,td:first-child,td.l,th.l{text-align:left}
 import{initializeApp}from"https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import{getFirestore,doc,collection,setDoc,deleteDoc,onSnapshot}from"https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 /* ▼▼ ここをFirebaseの設定値に書き換える ▼▼ */
-const firebaseConfig={apiKey:"ここに貼り付け",authDomain:"",projectId:"ここに貼り付け",storageBucket:"",messagingSenderId:"",appId:""};
-const HOST_PASS="1234"; /* 幹事パスワード（好きな文字列に変更） */;
+const firebaseConfig = {
+  apiKey: "AIzaSy...（そのまま）",
+  authDomain: "bonenkai-typing.firebaseapp.com",
+  projectId: "bonenkai-typing",
+  storageBucket: "bonenkai-typing.firebasestorage.app",
+  messagingSenderId: "382500413025",
+  appId: "1:382500413025:web:793f29aea612777c72d420"
+};
+const HOST_PASS="1234"; /* 幹事パスワード（好きな文字列に変更） */
 /* ▲▲ ここまで ▲▲ */
 function mkDB(){const f=getFirestore(initializeApp(firebaseConfig));
  const dref=p=>({set:d=>setDoc(doc(f,p),d),delete:()=>deleteDoc(doc(f,p)),onSnapshot:(n,e)=>onSnapshot(doc(f,p),s=>n({exists:s.exists(),data:()=>s.data()}),e)});
