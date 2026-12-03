@@ -34,154 +34,147 @@ th:first-child,td:first-child,td.l,th.l{text-align:left}
 import{initializeApp}from"https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import{getFirestore,doc,collection,setDoc,deleteDoc,onSnapshot}from"https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 /* ▼▼ ここをFirebaseの設定値に書き換える ▼▼ */
-const firebaseConfig = {
-  apiKey: "AIzaSy...（そのまま）",
-  authDomain: "bonenkai-typing.firebaseapp.com",
-  projectId: "bonenkai-typing",
-  storageBucket: "bonenkai-typing.firebasestorage.app",
-  messagingSenderId: "382500413025",
-  appId: "1:382500413025:web:793f29aea612777c72d420"
-};
+const firebaseConfig={apiKey:"AIzaSyB1_euorynmdyckX8NA_SCyhtXaRI-kBm8",authDomain:"bonenkai-typing.firebaseapp.com",projectId:"bonenkai-typing",storageBucket:"bonenkai-typing.firebasestorage.app",messagingSenderId:"382500413025",appId:"1:382500413025:web:793f29aea612777c72d420"};
 const HOST_PASS="1234"; /* 幹事パスワード（好きな文字列に変更） */
 /* ▲▲ ここまで ▲▲ */
+function showErr(e){let b=document.getElementById("errb");if(!b){b=document.createElement("div");b.id="errb";b.style="position:fixed;left:0;right:0;bottom:0;background:#c92a2a;color:#fff;padding:8px 12px;font-size:12px;z-index:9;word-break:break-all";document.body.appendChild(b)}b.textContent="通信エラー: "+(e&&e.code||"")+" "+(e&&e.message||e)}
 function mkDB(){const f=getFirestore(initializeApp(firebaseConfig));
- const dref=p=>({set:d=>setDoc(doc(f,p),d),delete:()=>deleteDoc(doc(f,p)),onSnapshot:(n,e)=>onSnapshot(doc(f,p),s=>n({exists:s.exists(),data:()=>s.data()}),e)});
- return{doc:dref,collection:c=>({doc:id=>dref(c+"/"+id),onSnapshot:(n,e)=>onSnapshot(collection(f,c),q=>n({size:q.size,docs:q.docs.map(d=>({id:d.id,data:()=>d.data()}))}),e)})}}
-const TEAMS="ABCDEFGH".split(""),LIMIT=120,$=s=>document.querySelector(s),app=$("#app");
+ const dref=p=>({set:d=>setDoc(doc(f,p),d).catch(e=>{showErr(e);throw e}),delete:()=>deleteDoc(doc(f,p)).catch(e=>{showErr(e);throw e}),onSnapshot:(n,e)=>onSnapshot(doc(f,p),s=>n({exists:s.exists(),data:()=>s.data()}),showErr)});
+ return{doc:dref,collection:c=>({doc:id=>dref(c+"/"+id),onSnapshot:(n,e)=>onSnapshot(collection(f,c),q=>n({size:q.size,docs:q.docs.map(d=>({id:d.id,data:()=>d.data()}))}),showErr)})}}
+const TEAMS="ABCDEFGH".split(""),$=s=>document.querySelector(s),app=$("#app");
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const ls={get(k){try{return localStorage.getItem(k)}catch(e){return null}},set(k,v){try{localStorage.setItem(k,v)}catch(e){}}};
 const uid=ls.get("uid")||("u"+Math.random().toString(36).slice(2,10));ls.set("uid",uid);
 let db=null,isHost=false,page="play",state={phase:"lobby",round:1,startAt:0,texts:["","",""]},
-players={},scores={},me=null,tab="team",rtab="cur",cd=null,run=null,joinTeam=null;
-try{me=JSON.parse(ls.get("me")||"null")}catch(e){}
+players={},scores={},me=null,tab="team",rtab="cur",cd=null,run=null,joinTeam=null,played={},myScores={};
+try{me=JSON.parse(ls.get("me")||"null");myScores=JSON.parse(ls.get("my")||"{}")}catch(e){}
 const fmt=n=>(n==null||isNaN(n))?"-":n.toFixed(1);
 const mean=a=>a.length?a.reduce((x,y)=>x+y,0)/a.length:null;
 
 /* ---------- 集計 ---------- */
 function calc(){
- const teamRound={},ind={};
- TEAMS.forEach(t=>teamRound[t]={1:[],2:[],3:[]});
- Object.values(scores).forEach(s=>{
-  if(teamRound[s.team]&&teamRound[s.team][s.round])teamRound[s.team][s.round].push(s.cpm);
-  (ind[s.uid]=ind[s.uid]||{name:s.name,team:s.team,r:{}}).r[s.round]=s.cpm;
- });
- const teams=TEAMS.map(t=>{
-  const r=[1,2,3].map(i=>mean(teamRound[t][i])),got=r.filter(x=>x!=null);
-  return{t,r,avg:mean(got),n:Object.values(players).filter(p=>p.team===t).length};
- }).sort((a,b)=>(b.avg??-1)-(a.avg??-1));
- const list=Object.values(ind).map(p=>({...p,cur:p.r[state.round],avg:mean(Object.values(p.r))}));
+ const tr={},ind={};TEAMS.forEach(t=>tr[t]={1:[],2:[],3:[]});
+ Object.values(scores).forEach(s=>{if(tr[s.team]&&tr[s.team][s.round])tr[s.team][s.round].push(s.cnt);
+  (ind[s.uid]=ind[s.uid]||{name:s.name,team:s.team,r:{}}).r[s.round]=s.cnt});
+ const teams=TEAMS.map(t=>{const r=[1,2,3].map(i=>mean(tr[t][i])),g=r.filter(x=>x!=null);
+  return{t,r,avg:mean(g),n:Object.values(players).filter(p=>p.team===t).length}}).sort((a,b)=>(b.avg??-1)-(a.avg??-1));
+ const list=Object.values(ind).map(p=>({...p,cur:p.r[state.round],sum:Object.values(p.r).reduce((x,y)=>x+y,0)}));
  return{teams,list};
 }
-
 /* ---------- 参加者画面 ---------- */
+const tgt=()=>state.texts[state.round-1]||"";
+const pre=(v,T)=>{let m=0;while(m<v.length&&m<T.length&&v[m]===T[m])m++;return m};
 function renderPlay(){
  if(!me){
   app.innerHTML=`<h1>🎉 忘年会 タイピングバトル</h1><div class="card"><h2>① チームを選ぶ</h2><div class="teams">${TEAMS.map(t=>`<button class="${joinTeam===t?"on":""}" data-t="${t}">${t}</button>`).join("")}</div><h2>② 名前を入力</h2><input id="nm" maxlength="12" placeholder="なまえ"><div class="row"><button id="go">参加する</button></div></div>`;
   app.querySelectorAll("[data-t]").forEach(b=>b.onclick=()=>{joinTeam=b.dataset.t;const v=$("#nm").value;renderPlay();$("#nm").value=v});
   $("#go").onclick=async()=>{const n=$("#nm").value.trim();if(!joinTeam||!n)return alert("チームと名前を入力してください");
    me={team:joinTeam,name:n};ls.set("me",JSON.stringify(me));
-   try{await db.collection("players").doc(uid).set({...me})}catch(e){alert("参加登録に失敗しました。もう一度お試しください")}render()};
+   try{await db.collection("players").doc(uid).set({...me})}catch(e){}render()};
   return;
  }
- const key=state.round+"_"+state.startAt,mine=scores[state.round+"_"+uid];
- if(state.phase==="typing"&&!mine){
-  if(!run||run.key!==key){startRun(key)}
-  return drawRun();
- }
- if(run&&run.key===key&&!mine&&state.phase!=="typing")finish(false);
- const my=Object.values(scores).filter(s=>s.uid===uid).sort((a,b)=>a.round-b.round);
+ const key=state.round+"_"+state.startAt;
+ if(state.phase==="typing"&&!played[key]){if(!run||run.key!==key)startRun(key);return drawRun()}
+ if(run)endRun();
+ const done=myScores[state.round];
  app.innerHTML=`<h1>🎉 タイピングバトル</h1><div class="card"><div class="mut">チーム ${esc(me.team)} ／ ${esc(me.name)}</div>
- <h2>${state.phase==="lobby"?`第${state.round}回 開始をお待ちください`:state.phase==="typing"?"この回は終了しました":`第${state.round}回 終了`}</h2>
- ${my.map(s=>`<div>第${s.round}回：<b>${fmt(s.cpm)}</b> 文字/分 ${s.done?"":"（時間切れ）"}</div>`).join("")||'<div class="mut">まだ記録はありません</div>'}
+ <h2>${state.phase==="lobby"?`第${state.round}回 開始をお待ちください`:state.phase==="typing"?"入力完了！終了の合図を待ってね":`第${state.round}回 終了`}</h2>
+ ${[1,2,3].filter(r=>myScores[r]!=null).map(r=>`<div>第${r}回：<b>${myScores[r]}</b> 文字</div>`).join("")||'<div class="mut">まだ記録はありません</div>'}
  <p class="mut">画面はこのまま・スマホはスリープさせないでね</p></div>`;
 }
 function startRun(key){
- clearInterval(cd);run={key,state:"cd",n:3,t0:0,done:false};
- cd=setInterval(()=>{run.n--;if(run.n<=0){clearInterval(cd);run.state="go";run.t0=performance.now();
-  run.to=setTimeout(()=>finish(false),LIMIT*1000);drawRun();const i=$("#inp");i&&i.focus()}else drawRun()},1000);
+ clearInterval(cd);run={key,state:"cd",n:3,cnt:0,lastW:0,wcnt:-1,round:state.round};
+ cd=setInterval(()=>{run.n--;if(run.n<=0){clearInterval(cd);run.state="go";flush();drawRun();const i=$("#inp");i&&i.focus()}else drawRun()},1000);
 }
 function drawRun(){
  if(!run)return;
- if(run.state==="cd"){app.innerHTML=`<div class="card"><h2>第${state.round}回 よーい…</h2><div class="big">${run.n}</div><p class="mut" style="text-align:center">下に表示される文章をそのまま入力！</p></div>`;return}
- const T=state.texts[state.round-1]||"",v=run.v||"";
- let m=0;while(m<v.length&&m<T.length&&v[m]===T[m])m++;
+ if(run.state==="cd"){app.innerHTML=`<div class="card"><h2>第${state.round}回 よーい…</h2><div class="big">${run.n}</div><p class="mut" style="text-align:center">表示される文章をそのまま入力！</p></div>`;return}
+ const T=tgt(),v=run.v||"",m=run.cnt;
  const html=[...T].map((c,i)=>`<span class="${i<m?"c":i===m&&v.length>m?"x":i===m?"n":""}">${esc(c)}</span>`).join("");
- if(!$("#inp")){app.innerHTML=`<div class="card"><h2>第${state.round}回 スタート！</h2><div class="target" id="tg"></div><textarea id="inp" rows="3" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="ここに入力"></textarea></div>`;
-  const i=$("#inp"),chk=()=>{run.v=i.value;if(i.value===T)finish(true);else drawRun()};
-  i.addEventListener("input",e=>{if(!e.isComposing)chk()});i.addEventListener("compositionend",chk);i.focus()}
- $("#tg").innerHTML=html;
+ if(!$("#inp")){app.innerHTML=`<div class="card"><h2>第${state.round}回 スタート！ <span id="cn" class="mut"></span></h2><div class="target" id="tg"></div><textarea id="inp" rows="3" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="ここに入力"></textarea></div>`;
+  const i=$("#inp"),chk=()=>{if(!run)return;run.v=i.value;run.cnt=pre(i.value,T);
+   if(run.cnt>=T.length){played[run.key]=true;flush(true);run=null;render()}else{drawRun();flush()}};
+  i.addEventListener("input",e=>{if(!e.isComposing)chk()});i.addEventListener("compositionend",chk);
+  i.addEventListener("paste",e=>e.preventDefault());i.focus()}
+ $("#tg").innerHTML=html;$("#cn").textContent=`${m}／${T.length}文字`;
 }
-async function finish(done){
- if(!run||run.done||run.state!=="go")return;run.done=true;clearTimeout(run.to);
- const T=state.texts[state.round-1]||"",v=run.v||"";let m=0;while(m<v.length&&m<T.length&&v[m]===T[m])m++;
- const sec=Math.max((performance.now()-run.t0)/1000,.5),cpm=(done?T.length:m)/sec*60,round=state.round;
- const rec={uid,name:me.name,team:me.team,round,cpm,sec,done};
- scores[round+"_"+uid]=rec;
- try{await db.collection("scores").doc(round+"_"+uid).set(rec)}catch(e){}
- run=null;render();
+/* 進捗を3秒おきに送信（変化があるときだけ） */
+function flush(force){
+ if(!run||run.state==="cd"||run.cnt===run.wcnt)return;
+ const now=Date.now(),send=()=>{if(!run&&!force)return;clearTimeout(run&&run.wt);
+  const r=run?run.round:state.round,c=run?run.cnt:pending.cnt;
+  const rec={uid,name:me.name,team:me.team,round:r,cnt:c};myScores[r]=c;ls.set("my",JSON.stringify(myScores));
+  db.collection("scores").doc(r+"_"+uid).set(rec).catch(()=>{});if(run){run.wcnt=c;run.lastW=Date.now()}};
+ if(force||now-run.lastW>=3000){send()}else if(!run.wt){run.wt=setTimeout(()=>{if(run){run.wt=null;send()}},3000-(now-run.lastW))}
 }
-
+let pending={cnt:0};
+function endRun(){
+ if(!run)return;clearInterval(cd);clearTimeout(run.wt);
+ if(run.state==="go"){const r=run.round,c=run.cnt;myScores[r]=c;ls.set("my",JSON.stringify(myScores));
+  db.collection("scores").doc(r+"_"+uid).set({uid,name:me.name,team:me.team,round:r,cnt:c}).catch(()=>{})}
+ played[run.key]=true;run=null;
+}
 /* ---------- 幹事画面 ---------- */
 function renderHost(){
  const {teams,list}=calc(),cnt=Object.values(scores).filter(s=>s.round===state.round).length,np=Object.keys(players).length;
- const nav=`<div class="row"><button class="${tab==="ctl"?"":"sub"}" data-tab="ctl">操作</button><button class="${tab==="team"?"":"sub"}" data-tab="team">チーム順位</button><button class="${tab==="ind"?"":"sub"}" data-tab="ind">個人順位</button>${isHost?"":'<button class="sub" data-tab="play">参加者画面</button>'}</div>`;
+ const nav=`<div class="row"><button class="${tab==="ctl"?"":"sub"}" data-tab="ctl">操作</button><button class="${tab==="team"?"":"sub"}" data-tab="team">チーム順位</button><button class="${tab==="ind"?"":"sub"}" data-tab="ind">個人順位</button></div>`;
  let body="";
  if(tab==="ctl"){
-  body=`<div class="card"><h2>お題の文章（3回分）</h2>${[0,1,2].map(i=>`<div class="mut">第${i+1}回</div><textarea rows="2" data-tx="${i}">${esc(state.texts[i])}</textarea>`).join("")}
-  <div class="row"><button id="sv">文章を保存</button></div><p class="mut">※スマホ入力しやすいよう、ひらがな・英数字中心がおすすめ（制限時間${LIMIT}秒）</p></div>
+  body=`<div class="card"><h2>お題の文章（3回分）</h2>${[0,1,2].map(i=>`<div class="mut">第${i+1}回</div><textarea rows="3" data-tx="${i}">${esc(state.texts[i])}</textarea>`).join("")}
+  <div class="row"><button id="sv">文章を保存</button></div><p class="mut">※制限時間はなし。幹事が「終了」を押した時点で、正しく入力できた文字数を集計します。最後まで打ち切られないよう、長めの文章（300文字以上など）にしてください。</p></div>
   <div class="card"><h2>進行（現在：第${state.round}回／${{lobby:"待機中",typing:"入力中",result:"終了"}[state.phase]}）</h2>
   <div class="row">${[1,2,3].map(r=>`<button class="${state.round===r?"":"sub"}" data-rd="${r}">第${r}回へ</button>`).join("")}</div>
-  <div class="row"><button id="st" ${state.phase==="typing"?"disabled":""}>▶ 第${state.round}回スタート</button><button id="en" class="sub">■ 終了して結果へ</button></div>
-  <div class="mut">参加 ${np}名 ／ 今回の入力完了 ${cnt}名</div></div>
-  <div class="card"><h2>参加用QRコード</h2><div class="mut">参加者用URL（自動入力済み・変更も可）</div><input id="url" value="${esc(ls.get("url")||location.origin+location.pathname)}" placeholder="https://claude.ai/..."><div id="qr" style="margin-top:10px;background:#fff;display:inline-block;padding:10px"></div></div>
+  <div class="row"><button id="st" ${state.phase==="typing"?"disabled":""}>▶ 第${state.round}回スタート</button><button id="en" class="sub">■ 終了して集計</button></div>
+  <div class="mut">参加 ${np}名 ／ 今回の入力開始 ${cnt}名</div></div>
+  <div class="card"><h2>参加用QRコード</h2><div class="mut">参加者用URL（自動入力済み・変更も可）</div><input id="url" value="${esc(ls.get("url")||location.origin+location.pathname)}"><div id="qr" style="margin-top:10px;background:#fff;display:inline-block;padding:10px"></div></div>
   <div class="card"><button id="rs" class="sub">全データをリセット</button></div>`;
  }else if(tab==="team"){
-  body=`<div class="card scroll"><h2>チーム順位（3回平均・文字/分）</h2><table><tr><th class="l">順位</th><th class="l">チーム</th><th>人数</th><th>第1回</th><th>第2回</th><th>第3回</th><th>平均</th></tr>${teams.map((x,i)=>`<tr class="${i===0&&x.avg!=null?"gold":""}"><td class="l">${x.avg==null?"-":i+1}</td><td class="l">${x.t}</td><td>${x.n}</td>${x.r.map(v=>`<td>${fmt(v)}</td>`).join("")}<td>${fmt(x.avg)}</td></tr>`).join("")}</table></div>`;
+  const mx=Math.max(1,...teams.map(x=>x.avg||0));
+  body=`<div class="card scroll"><h2>チーム順位（メンバー平均の入力文字数）${state.phase==="typing"?" 🔴LIVE":""}</h2><table><tr><th class="l">順位</th><th class="l">チーム</th><th>人数</th><th>第1回</th><th>第2回</th><th>第3回</th><th>3回平均</th></tr>${teams.map((x,i)=>`<tr class="${i===0&&x.avg!=null?"gold":""}"><td class="l">${x.avg==null?"-":i+1}</td><td class="l">${x.t}<div style="height:6px;border-radius:3px;background:var(--ac);width:${Math.round((x.avg||0)/mx*100)}%;min-width:2px"></div></td><td>${x.n}</td>${x.r.map(v=>`<td>${fmt(v)}</td>`).join("")}<td>${fmt(x.avg)}</td></tr>`).join("")}</table></div>`;
  }else{
-  const k=rtab==="cur"?"cur":"avg",rows=list.filter(p=>p[k]!=null).sort((a,b)=>b[k]-a[k]).slice(0,20);
-  body=`<div class="row"><button class="${rtab==="cur"?"":"sub"}" data-rt="cur">今回（第${state.round}回）</button><button class="${rtab==="all"?"":"sub"}" data-rt="all">通算平均</button></div><div class="card scroll"><table><tr><th class="l">順位</th><th class="l">名前</th><th>チーム</th><th>文字/分</th></tr>${rows.map((p,i)=>`<tr class="${i<3?"gold":""}"><td class="l">${i+1}</td><td class="l">${esc(p.name)}</td><td>${esc(p.team)}</td><td>${fmt(p[k])}</td></tr>`).join("")||'<tr><td colspan="4">まだデータがありません</td></tr>'}</table></div>`;
+  const k=rtab==="cur"?"cur":"sum",rows=list.filter(p=>p[k]!=null).sort((a,b)=>b[k]-a[k]).slice(0,20);
+  body=`<div class="row"><button class="${rtab==="cur"?"":"sub"}" data-rt="cur">今回（第${state.round}回）</button><button class="${rtab==="all"?"":"sub"}" data-rt="all">通算（合計文字数）</button></div><div class="card scroll"><table><tr><th class="l">順位</th><th class="l">名前</th><th>チーム</th><th>文字数</th></tr>${rows.map((p,i)=>`<tr class="${i<3?"gold":""}"><td class="l">${i+1}</td><td class="l">${esc(p.name)}</td><td>${esc(p.team)}</td><td>${p[k]}</td></tr>`).join("")||'<tr><td colspan="4">まだデータがありません</td></tr>'}</table></div>`;
  }
  app.innerHTML=`<h1>🎉 幹事パネル</h1>${nav}${body}`;
- app.querySelectorAll("[data-tab]").forEach(b=>b.onclick=()=>{if(b.dataset.tab==="play"){page="play";render();return}page="host";tab=b.dataset.tab;render()});
+ app.querySelectorAll("[data-tab]").forEach(b=>b.onclick=()=>{tab=b.dataset.tab;render()});
  app.querySelectorAll("[data-rt]").forEach(b=>b.onclick=()=>{rtab=b.dataset.rt;render()});
  if(tab!=="ctl")return;
- const put=p=>db.doc("game/state").set({...state,...p}).catch(()=>alert("保存に失敗しました（幹事権限が必要です）"));
- $("#sv").onclick=()=>put({texts:[0,1,2].map(i=>app.querySelector(`[data-tx="${i}"]`).value.trim())});
+ const tx=()=>[0,1,2].map(i=>app.querySelector(`[data-tx="${i}"]`).value.trim());
+ const put=p=>db.doc("game/state").set({...state,...p}).catch(()=>{});
+ $("#sv").onclick=()=>put({texts:tx()});
  app.querySelectorAll("[data-rd]").forEach(b=>b.onclick=()=>put({round:+b.dataset.rd,phase:"lobby"}));
- $("#st").onclick=()=>{const T=app.querySelector(`[data-tx="${state.round-1}"]`).value.trim();if(!T)return alert("この回の文章を入力してください");
-  put({texts:[0,1,2].map(i=>app.querySelector(`[data-tx="${i}"]`).value.trim()),phase:"typing",startAt:Date.now()})};
+ $("#st").onclick=()=>{const t=tx();if(!t[state.round-1])return alert("この回の文章を入力してください");put({texts:t,phase:"typing",startAt:Date.now()})};
  $("#en").onclick=()=>put({phase:"result"});
  $("#rs").onclick=async()=>{if(!confirm("参加者と全スコアを削除します。よろしいですか？"))return;
   for(const id of Object.keys(scores))await db.collection("scores").doc(id).delete().catch(()=>{});
   for(const id of Object.keys(players))await db.collection("players").doc(id).delete().catch(()=>{});
-  put({phase:"lobby",round:1,startAt:0})};
+  put({phase:"lobby",round:1,startAt:0,epoch:Date.now()})};
  const u=$("#url");ls.set("url",u.value);const drawQR=()=>{const q=$("#qr");q.innerHTML="";if(u.value&&window.QRCode)new QRCode(q,{text:u.value,width:200,height:200})};
  u.oninput=()=>{ls.set("url",u.value.trim());drawQR()};drawQR();
 }
-
-function render(){
- if(page==="host"){renderHost();return}
- renderPlay();
-}
-/* host: re-render without clobbering text editing */
+function render(){page==="host"?renderHost():renderPlay()}
+let rt=null;
 function softRender(){
- if(page==="host"&&tab==="ctl"&&document.activeElement&&/INPUT|TEXTAREA/.test(document.activeElement.tagName))return;
- if(page==="play"&&run&&!run.done)return;
+ if(page==="host"){if(tab==="ctl"&&document.activeElement&&/INPUT|TEXTAREA/.test(document.activeElement.tagName))return;
+  if(rt)return;rt=setTimeout(()=>{rt=null;if(!(tab==="ctl"&&document.activeElement&&/INPUT|TEXTAREA/.test(document.activeElement.tagName)))renderHost()},500);return}
+ if(run&&state.phase==="typing"&&run.key===state.round+"_"+state.startAt)return;
  render();
 }
-
 /* ---------- 起動 ---------- */
 (async()=>{
  const to=setTimeout(()=>{if(!db)app.innerHTML='<div class="card">接続できませんでした。ページを再読み込みしてください。</div>'},10000);
  try{db=mkDB()}catch(e){}
- if(!db){clearTimeout(to);app.innerHTML='<div class="card">共有データベースに接続できません。リンクを開き直すか、幹事に確認してください。</div>';return}
+ if(!db){clearTimeout(to);app.innerHTML='<div class="card">データベースに接続できません。</div>';return}
  if(location.hash==="#host"&&prompt("幹事パスワード")===HOST_PASS)isHost=true;
  clearTimeout(to);
  if(isHost){page="host";tab="ctl"}
- db.doc("game/state").onSnapshot(s=>{if(s.exists)state={...state,...s.data()};softRender()});
- db.collection("players").onSnapshot(q=>{players={};q.docs.forEach(d=>players[d.id]=d.data());
-  if(me&&q.size>=0&&!players[uid]&&q.size===0&&page==="play"){/* リセット後 */me=null;ls.set("me","null")}softRender()});
- db.collection("scores").onSnapshot(q=>{const s={};q.docs.forEach(d=>s[d.id]=d.data());scores=s;softRender()});
+ db.doc("game/state").onSnapshot(s=>{if(s.exists)state={...state,...s.data()};
+  const prev=ls.get("epoch");if(state.epoch&&prev!==String(state.epoch)){if(prev&&!isHost){me=null;myScores={};played={};ls.set("me","null");ls.set("my","{}")}ls.set("epoch",String(state.epoch))}
+  softRender()});
+ if(isHost){
+  db.collection("players").onSnapshot(q=>{players={};q.docs.forEach(d=>players[d.id]=d.data());softRender()});
+  db.collection("scores").onSnapshot(q=>{const x={};q.docs.forEach(d=>x[d.id]=d.data());scores=x;softRender()});
+ }
  render();
 })();
 </script></body></html>
