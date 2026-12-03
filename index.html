@@ -53,12 +53,13 @@ const mean=a=>a.length?a.reduce((x,y)=>x+y,0)/a.length:null;
 
 /* ---------- 集計 ---------- */
 function calc(){
+ const vis=r=>r<state.round||(r===state.round&&state.phase==="result");
  const tr={},ind={};TEAMS.forEach(t=>tr[t]={1:[],2:[],3:[]});
- Object.values(scores).forEach(s=>{if(tr[s.team]&&tr[s.team][s.round])tr[s.team][s.round].push(s.cnt);
-  (ind[s.uid]=ind[s.uid]||{name:s.name,team:s.team,r:{}}).r[s.round]=s.cnt});
- const teams=TEAMS.map(t=>{const r=[1,2,3].map(i=>mean(tr[t][i])),g=r.filter(x=>x!=null);
+ Object.values(scores).forEach(s=>{if(tr[s.team]&&tr[s.team][s.round])tr[s.team][s.round].push(s.cpm);
+  const p=ind[s.uid]=ind[s.uid]||{name:s.name,team:s.team,r:{},dn:{}};p.r[s.round]=s.cpm;p.dn[s.round]=s.done});
+ const teams=TEAMS.map(t=>{const r=[1,2,3].map(i=>vis(i)?mean(tr[t][i]):null),g=r.filter(x=>x!=null);
   return{t,r,avg:mean(g),n:Object.values(players).filter(p=>p.team===t).length}}).sort((a,b)=>(b.avg??-1)-(a.avg??-1));
- const list=Object.values(ind).map(p=>({...p,cur:p.r[state.round],sum:Object.values(p.r).reduce((x,y)=>x+y,0)}));
+ const list=Object.values(ind).map(p=>({...p,cur:p.r[state.round],curdn:p.dn[state.round],avg:mean(Object.values(p.r))}));
  return{teams,list};
 }
 /* ---------- 参加者画面 ---------- */
@@ -78,41 +79,34 @@ function renderPlay(){
  if(run)endRun();
  const done=myScores[state.round];
  app.innerHTML=`<h1>🎉 タイピングバトル</h1><div class="card"><div class="mut">チーム ${esc(me.team)} ／ ${esc(me.name)}</div>
- <h2>${state.phase==="lobby"?`第${state.round}回 開始をお待ちください`:state.phase==="typing"?"入力完了！終了の合図を待ってね":`第${state.round}回 終了`}</h2>
- ${[1,2,3].filter(r=>myScores[r]!=null).map(r=>`<div>第${r}回：<b>${myScores[r]}</b> 文字</div>`).join("")||'<div class="mut">まだ記録はありません</div>'}
+ <h2>${state.phase==="lobby"?`第${state.round}回 開始をお待ちください`:state.phase==="typing"?"入力完了！結果発表を待ってね":`第${state.round}回 終了`}</h2>
+ ${[1,2,3].filter(r=>myScores[r]!=null).map(r=>`<div>第${r}回：<b>${myScores[r]}</b> 文字/分</div>`).join("")||'<div class="mut">まだ記録はありません</div>'}
  <p class="mut">画面はこのまま・スマホはスリープさせないでね</p></div>`;
 }
 function startRun(key){
- clearInterval(cd);run={key,state:"cd",n:3,cnt:0,lastW:0,wcnt:-1,round:state.round};
- cd=setInterval(()=>{run.n--;if(run.n<=0){clearInterval(cd);run.state="go";flush();drawRun();const i=$("#inp");i&&i.focus()}else drawRun()},1000);
+ clearInterval(cd);run={key,state:"cd",n:3,cnt:0,round:state.round,t0:0,T:tgt()};
+ cd=setInterval(()=>{run.n--;if(run.n<=0){clearInterval(cd);run.state="go";run.t0=performance.now();drawRun();const i=$("#inp");i&&i.focus()}else drawRun()},1000);
 }
 function drawRun(){
  if(!run)return;
  if(run.state==="cd"){app.innerHTML=`<div class="card"><h2>第${state.round}回 よーい…</h2><div class="big">${run.n}</div><p class="mut" style="text-align:center">表示される文章をそのまま入力！</p></div>`;return}
- const T=tgt(),v=run.v||"",m=run.cnt;
+ const T=run.T,v=run.v||"",m=run.cnt;
  const html=[...T].map((c,i)=>`<span class="${i<m?"c":i===m&&v.length>m?"x":i===m?"n":""}">${esc(c)}</span>`).join("");
  if(!$("#inp")){app.innerHTML=`<div class="card"><h2>第${state.round}回 スタート！ <span id="cn" class="mut"></span></h2><div class="target" id="tg"></div><textarea id="inp" rows="3" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="ここに入力"></textarea></div>`;
   const i=$("#inp"),chk=()=>{if(!run)return;run.v=i.value;run.cnt=pre(i.value,T);
-   if(run.cnt>=T.length){played[run.key]=true;flush(true);run=null;render()}else{drawRun();flush()}};
+   if(run.cnt>=T.length){played[run.key]=true;submit(true);run=null;render()}else drawRun()};
   i.addEventListener("input",e=>{if(!e.isComposing)chk()});i.addEventListener("compositionend",chk);
   i.addEventListener("paste",e=>e.preventDefault());i.focus()}
  $("#tg").innerHTML=html;$("#cn").textContent=`${m}／${T.length}文字`;
 }
-/* 進捗を3秒おきに送信（変化があるときだけ） */
-function flush(force){
- if(!run||run.state==="cd"||run.cnt===run.wcnt)return;
- const now=Date.now(),send=()=>{if(!run&&!force)return;clearTimeout(run&&run.wt);
-  const r=run?run.round:state.round,c=run?run.cnt:pending.cnt;
-  const rec={uid,name:me.name,team:me.team,round:r,cnt:c};myScores[r]=c;ls.set("my",JSON.stringify(myScores));
-  db.collection("scores").doc(r+"_"+uid).set(rec).catch(()=>{});if(run){run.wcnt=c;run.lastW=Date.now()}};
- if(force||now-run.lastW>=3000){send()}else if(!run.wt){run.wt=setTimeout(()=>{if(run){run.wt=null;send()}},3000-(now-run.lastW))}
+function submit(done){
+ if(!run||run.state!=="go")return;
+ const sec=Math.max((performance.now()-run.t0)/1000,.5),r=run.round,c=done?run.T.length:run.cnt,cpm=c/sec*60;
+ myScores[r]=Math.round(cpm*10)/10;ls.set("my",JSON.stringify(myScores));
+ db.collection("scores").doc(r+"_"+uid).set({uid,name:me.name,team:me.team,round:r,cpm,cnt:c,sec,done}).catch(()=>{});
 }
-let pending={cnt:0};
 function endRun(){
- if(!run)return;clearInterval(cd);clearTimeout(run.wt);
- if(run.state==="go"){const r=run.round,c=run.cnt;myScores[r]=c;ls.set("my",JSON.stringify(myScores));
-  db.collection("scores").doc(r+"_"+uid).set({uid,name:me.name,team:me.team,round:r,cnt:c}).catch(()=>{})}
- played[run.key]=true;run=null;
+ if(!run)return;clearInterval(cd);submit(false);played[run.key]=true;run=null;
 }
 /* ---------- 幹事画面 ---------- */
 function renderHost(){
@@ -121,19 +115,19 @@ function renderHost(){
  let body="";
  if(tab==="ctl"){
   body=`<div class="card"><h2>お題の文章（3回分）</h2>${[0,1,2].map(i=>`<div class="mut">第${i+1}回</div><textarea rows="3" data-tx="${i}">${esc(state.texts[i])}</textarea>`).join("")}
-  <div class="row"><button id="sv">文章を保存</button></div><p class="mut">※制限時間はなし。幹事が「終了」を押した時点で、正しく入力できた文字数を集計します。最後まで打ち切られないよう、長めの文章（300文字以上など）にしてください。</p></div>
+  <div class="row"><button id="sv">文章を保存</button></div><p class="mut">※制限時間はなし。打ち終わった人から個人順位に載ります。幹事が「終了して集計」を押すと、未完了の人は、その時点までの入力で速さ（文字/分）が確定し、チーム順位も表示されます。</p></div>
   <div class="card"><h2>進行（現在：第${state.round}回／${{lobby:"待機中",typing:"入力中",result:"終了"}[state.phase]}）</h2>
   <div class="row">${[1,2,3].map(r=>`<button class="${state.round===r?"":"sub"}" data-rd="${r}">第${r}回へ</button>`).join("")}</div>
   <div class="row"><button id="st" ${state.phase==="typing"?"disabled":""}>▶ 第${state.round}回スタート</button><button id="en" class="sub">■ 終了して集計</button></div>
-  <div class="mut">参加 ${np}名 ／ 今回の入力開始 ${cnt}名</div></div>
+  <div class="mut">参加 ${np}名 ／ 今回の送信済み ${cnt}名</div></div>
   <div class="card"><h2>参加用QRコード</h2><div class="mut">参加者用URL（自動入力済み・変更も可）</div><input id="url" value="${esc(ls.get("url")||location.origin+location.pathname)}"><div id="qr" style="margin-top:10px;background:#fff;display:inline-block;padding:10px"></div></div>
   <div class="card"><button id="rs" class="sub">全データをリセット</button></div>`;
  }else if(tab==="team"){
-  const mx=Math.max(1,...teams.map(x=>x.avg||0));
-  body=`<div class="card scroll"><h2>チーム順位（メンバー平均の入力文字数）${state.phase==="typing"?" 🔴LIVE":""}</h2><table><tr><th class="l">順位</th><th class="l">チーム</th><th>人数</th><th>第1回</th><th>第2回</th><th>第3回</th><th>3回平均</th></tr>${teams.map((x,i)=>`<tr class="${i===0&&x.avg!=null?"gold":""}"><td class="l">${x.avg==null?"-":i+1}</td><td class="l">${x.t}<div style="height:6px;border-radius:3px;background:var(--ac);width:${Math.round((x.avg||0)/mx*100)}%;min-width:2px"></div></td><td>${x.n}</td>${x.r.map(v=>`<td>${fmt(v)}</td>`).join("")}<td>${fmt(x.avg)}</td></tr>`).join("")}</table></div>`;
+  const mx=Math.max(1,...teams.map(x=>x.avg||0)),hid=state.phase==="typing";
+  body=`<div class="card scroll"><h2>チーム順位（メンバー平均・文字/分）</h2>${hid?`<p class="mut">第${state.round}回は集計前です。「終了して集計」を押すと表示されます。</p>`:""}<table><tr><th class="l">順位</th><th class="l">チーム</th><th>人数</th><th>第1回</th><th>第2回</th><th>第3回</th><th>3回平均</th></tr>${teams.map((x,i)=>`<tr class="${i===0&&x.avg!=null?"gold":""}"><td class="l">${x.avg==null?"-":i+1}</td><td class="l">${x.t}<div style="height:6px;border-radius:3px;background:var(--ac);width:${Math.round((x.avg||0)/mx*100)}%;min-width:2px"></div></td><td>${x.n}</td>${x.r.map(v=>`<td>${fmt(v)}</td>`).join("")}<td>${fmt(x.avg)}</td></tr>`).join("")}</table></div>`;
  }else{
-  const k=rtab==="cur"?"cur":"sum",rows=list.filter(p=>p[k]!=null).sort((a,b)=>b[k]-a[k]).slice(0,20);
-  body=`<div class="row"><button class="${rtab==="cur"?"":"sub"}" data-rt="cur">今回（第${state.round}回）</button><button class="${rtab==="all"?"":"sub"}" data-rt="all">通算（合計文字数）</button></div><div class="card scroll"><table><tr><th class="l">順位</th><th class="l">名前</th><th>チーム</th><th>文字数</th></tr>${rows.map((p,i)=>`<tr class="${i<3?"gold":""}"><td class="l">${i+1}</td><td class="l">${esc(p.name)}</td><td>${esc(p.team)}</td><td>${p[k]}</td></tr>`).join("")||'<tr><td colspan="4">まだデータがありません</td></tr>'}</table></div>`;
+  const k=rtab==="cur"?"cur":"avg",rows=list.filter(p=>p[k]!=null).sort((a,b)=>b[k]-a[k]).slice(0,20);
+  body=`<div class="row"><button class="${rtab==="cur"?"":"sub"}" data-rt="cur">今回（第${state.round}回）</button><button class="${rtab==="all"?"":"sub"}" data-rt="all">通算平均</button></div><div class="card scroll"><table><tr><th class="l">順位</th><th class="l">名前</th><th>チーム</th><th>文字/分</th>${rtab==="cur"?"<th>状態</th>":""}</tr>${rows.map((p,i)=>`<tr class="${i<3?"gold":""}"><td class="l">${i+1}</td><td class="l">${esc(p.name)}</td><td>${esc(p.team)}</td><td>${fmt(p[k])}</td>${rtab==="cur"?`<td>${p.curdn?"完了":"時間切れ"}</td>`:""}</tr>`).join("")||'<tr><td colspan="4">まだデータがありません</td></tr>'}</table></div>`;
  }
  app.innerHTML=`<h1>🎉 幹事パネル</h1>${nav}${body}`;
  app.querySelectorAll("[data-tab]").forEach(b=>b.onclick=()=>{tab=b.dataset.tab;render()});
