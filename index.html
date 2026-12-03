@@ -55,7 +55,7 @@ const mean=a=>a.length?a.reduce((x,y)=>x+y,0)/a.length:null;
 function calc(){
  const vis=r=>r<state.round||(r===state.round&&state.phase==="result");
  const tr={},ind={};TEAMS.forEach(t=>tr[t]={1:[],2:[],3:[]});
- Object.values(scores).forEach(s=>{if(tr[s.team]&&tr[s.team][s.round])tr[s.team][s.round].push(s.cpm);
+ Object.values(scores).filter(s=>s.done||s.round<state.round||(s.round===state.round&&state.phase!=="typing")).forEach(s=>{if(tr[s.team]&&tr[s.team][s.round])tr[s.team][s.round].push(s.cpm);
   const p=ind[s.uid]=ind[s.uid]||{name:s.name,team:s.team,r:{},dn:{}};p.r[s.round]=s.cpm;p.dn[s.round]=s.done});
  const teams=TEAMS.map(t=>{const r=[1,2,3].map(i=>vis(i)?mean(tr[t][i]):null),g=r.filter(x=>x!=null);
   return{t,r,avg:mean(g),n:Object.values(players).filter(p=>p.team===t).length}}).sort((a,b)=>(b.avg??-1)-(a.avg??-1));
@@ -85,7 +85,7 @@ function renderPlay(){
 }
 function startRun(key){
  clearInterval(cd);run={key,state:"cd",n:3,cnt:0,round:state.round,t0:0,T:tgt()};
- cd=setInterval(()=>{run.n--;if(run.n<=0){clearInterval(cd);run.state="go";run.t0=performance.now();drawRun();const i=$("#inp");i&&i.focus()}else drawRun()},1000);
+ cd=setInterval(()=>{run.n--;if(run.n<=0){clearInterval(cd);run.state="go";run.t0=performance.now();run.hb=setInterval(()=>{if(run&&run.state==="go"&&run.cnt!==run.last){run.last=run.cnt;submit(false,true)}},5000);drawRun();const i=$("#inp");i&&i.focus()}else drawRun()},1000);
 }
 function drawRun(){
  if(!run)return;
@@ -94,19 +94,19 @@ function drawRun(){
  const html=[...T].map((c,i)=>`<span class="${i<m?"c":i===m&&v.length>m?"x":i===m?"n":""}">${esc(c)}</span>`).join("");
  if(!$("#inp")){app.innerHTML=`<div class="card"><h2>第${state.round}回 スタート！ <span id="cn" class="mut"></span></h2><div class="target" id="tg"></div><textarea id="inp" rows="3" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="ここに入力"></textarea></div>`;
   const i=$("#inp"),chk=()=>{if(!run)return;run.v=i.value;run.cnt=pre(i.value,T);
-   if(run.cnt>=T.length){played[run.key]=true;submit(true);run=null;render()}else drawRun()};
+   if(run.cnt>=T.length){clearInterval(run.hb);played[run.key]=true;submit(true);run=null;render()}else drawRun()};
   i.addEventListener("input",e=>{if(!e.isComposing)chk()});i.addEventListener("compositionend",chk);
   i.addEventListener("paste",e=>e.preventDefault());i.focus()}
  $("#tg").innerHTML=html;$("#cn").textContent=`${m}／${T.length}文字`;
 }
-function submit(done){
+function submit(done,silent){
  if(!run||run.state!=="go")return;
  const sec=Math.max((performance.now()-run.t0)/1000,.5),r=run.round,c=done?run.T.length:run.cnt,cpm=c/sec*60;
- myScores[r]=Math.round(cpm*10)/10;ls.set("my",JSON.stringify(myScores));
+ if(!silent){myScores[r]=Math.round(cpm*10)/10;ls.set("my",JSON.stringify(myScores))}
  db.collection("scores").doc(r+"_"+uid).set({uid,name:me.name,team:me.team,round:r,cpm,cnt:c,sec,done}).catch(()=>{});
 }
 function endRun(){
- if(!run)return;clearInterval(cd);submit(false);played[run.key]=true;run=null;
+ if(!run)return;clearInterval(cd);clearInterval(run.hb);submit(false);played[run.key]=true;run=null;
 }
 /* ---------- 幹事画面 ---------- */
 function renderHost(){
@@ -164,6 +164,7 @@ function softRender(){
  if(isHost){page="host";tab="ctl"}
  db.doc("game/state").onSnapshot(s=>{if(s.exists)state={...state,...s.data()};
   const prev=ls.get("epoch");if(state.epoch&&prev!==String(state.epoch)){if(prev&&!isHost){me=null;myScores={};played={};ls.set("me","null");ls.set("my","{}")}ls.set("epoch",String(state.epoch))}
+  if(!isHost&&run&&(state.phase!=="typing"||run.key!==state.round+"_"+state.startAt)){endRun();render();return}
   softRender()});
  if(isHost){
   db.collection("players").onSnapshot(q=>{players={};q.docs.forEach(d=>players[d.id]=d.data());softRender()});
