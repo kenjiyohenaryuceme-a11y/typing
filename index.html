@@ -32,13 +32,13 @@ th:first-child,td:first-child,td.l,th.l{text-align:left}
 </style></head><body><div id="app">読み込み中…</div>
 <script type="module">
 import{initializeApp}from"https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
-import{getFirestore,doc,collection,setDoc,deleteDoc,onSnapshot}from"https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import{initializeFirestore,doc,collection,setDoc,deleteDoc,onSnapshot}from"https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 /* ▼▼ ここをFirebaseの設定値に書き換える ▼▼ */
 const firebaseConfig={apiKey:"AIzaSyB1_euorynmdyckX8NA_SCyhtXaRI-kBm8",authDomain:"bonenkai-typing.firebaseapp.com",projectId:"bonenkai-typing",storageBucket:"bonenkai-typing.firebasestorage.app",messagingSenderId:"382500413025",appId:"1:382500413025:web:793f29aea612777c72d420"};
 const HOST_PASS="1234"; /* 幹事パスワード（好きな文字列に変更） */
 /* ▲▲ ここまで ▲▲ */
 function showErr(e){let b=document.getElementById("errb");if(!b){b=document.createElement("div");b.id="errb";b.style="position:fixed;left:0;right:0;bottom:0;background:#c92a2a;color:#fff;padding:8px 12px;font-size:12px;z-index:9;word-break:break-all";document.body.appendChild(b)}b.textContent="通信エラー: "+(e&&e.code||"")+" "+(e&&e.message||e)}
-function mkDB(){const f=getFirestore(initializeApp(firebaseConfig));
+function mkDB(){const f=initializeFirestore(initializeApp(firebaseConfig),{experimentalAutoDetectLongPolling:true});
  const dref=p=>({set:d=>setDoc(doc(f,p),d).catch(e=>{showErr(e);throw e}),delete:()=>deleteDoc(doc(f,p)).catch(e=>{showErr(e);throw e}),onSnapshot:(n,e)=>onSnapshot(doc(f,p),s=>n({exists:s.exists(),data:()=>s.data()}),showErr)});
  return{doc:dref,collection:c=>({doc:id=>dref(c+"/"+id),onSnapshot:(n,e)=>onSnapshot(collection(f,c),q=>n({size:q.size,docs:q.docs.map(d=>({id:d.id,data:()=>d.data()}))}),showErr)})}}
 const TEAMS="ABCDEFGH".split(""),$=s=>document.querySelector(s),app=$("#app");
